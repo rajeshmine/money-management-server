@@ -1,5 +1,6 @@
 const adminMiddleware = (req, res, next) => {
-  if (req.user?.roles?.includes('admin')) {
+  const role = req.user?.role;
+  if (role === 'ADMIN' || role === 'SUPER_ADMIN') {
     next();
   } else {
     res.status(403).json({ error: 'Admin access required' });

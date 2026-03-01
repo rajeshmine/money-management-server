@@ -5,13 +5,16 @@ const serverless = require('serverless-http');
 const mongoose = require('mongoose');
 const morgan = require('morgan');
 
+const authMiddleware = require('./middleware/auth');
+const adminMiddleware = require('./middleware/admin');
+const superAdminMiddleware = require('./middleware/superAdmin');
+const memberMiddleware = require('./middleware/member');
 
 // Import your routes
 const authRoutes = require('./routes/auth');
 const superAdminRoutes = require('./routes/superAdmin');
 const chitGroupRoutes = require('./routes/groups');
 const adminRoutes = require('./routes/admin');
-const Auction = require('./models/Auction');
 // -----------------------------
 // MongoDB Connection (reuse for Lambda)
 let isConnected = false;
@@ -31,19 +34,10 @@ const connectDB = async () => {
   }
 };
 
-// -----------------------------
-// Test function executed on cold start
-const tst = async () => {
-  try {
-    await connectDB();
-    console.log("TST function executed on cold start!");
-  } catch (err) {
-    console.error("TST function failed:", err);
-  }
-};
-
-// Call test function immediately on cold start
-tst();
+// Connect to DB on cold start (skip in test - tests connect via jest.setup)
+if (process.env.NODE_ENV !== 'test') {
+  connectDB().catch(err => console.error("DB connect failed:", err));
+}
 
 // -----------------------------
 const app = express();
@@ -56,20 +50,23 @@ app.use(morgan('dev'));
 app.options("*", cors()); // allow preflight for all routes
 
 
-// Routes
+// Routes (auth is public, all others require authentication)
 app.use('/api/auth', authRoutes);
-app.use('/api/super', superAdminRoutes);
-app.use('/api/groups', chitGroupRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/auctions', require('./routes/auctions'));
+app.use('/api/super', authMiddleware, superAdminMiddleware, superAdminRoutes);
+app.use('/api/groups', authMiddleware, adminMiddleware, chitGroupRoutes);
+app.use('/api/admin', authMiddleware, adminMiddleware, adminRoutes);
+app.use('/api/auctions', authMiddleware, adminMiddleware, require('./routes/auctions'));
+app.use('/api/members', authMiddleware, memberMiddleware, require('./routes/members'));
 
 // -----------------------------
 // Lambda handler
 
 
 module.exports.handler = serverless(app);
-// -----------------------------
-// Local testing (optional)
-// Uncomment for local testing:
+module.exports.app = app;
+
+// Local server (skip when running tests)
 const port = process.env.PORT || 3001;
-app.listen(port, () => console.log(`Server running on port ${port}`));
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(port, () => console.log(`Server running on port ${port}`));
+}

@@ -1,6 +1,26 @@
 const router = require('express').Router();
 const ChitGroup = require('../models/ChitGroup');
+const mongoose = require('mongoose');
+const Auction = require('../models/Auction');
 
+// DELETE: Remove group (only if no auctions) - must be before parametric GET routes
+router.delete('/:groupId', async (req, res) => {
+  try {
+    const groupId = req.params.groupId;
+    if (!mongoose.Types.ObjectId.isValid(groupId)) {
+      return res.status(400).json({ message: "Invalid group ID" });
+    }
+    const hasAuctions = await Auction.exists({ groupId });
+    if (hasAuctions) {
+      return res.status(400).json({ message: "Cannot delete group with auction history" });
+    }
+    const group = await ChitGroup.findByIdAndDelete(groupId);
+    if (!group) return res.status(404).json({ message: "Group not found" });
+    res.json({ message: "Group deleted" });
+  } catch (err) {
+    res.status(500).json({ message: "Delete failed", error: err.message });
+  }
+});
 
 // GET GROUP DETAILS BY ID
 router.get('/group-details/:groupId', async (req, res) => {
@@ -25,16 +45,17 @@ router.get('/group-details/:groupId', async (req, res) => {
     });
   }
 });
-// POST: Create a new group
+// POST: Create a new group (membersCount and duration kept same - one per member)
 router.post('/create', async (req, res) => {
   const { groupName, totalValue, duration, membersCount, paymentType, adminId, companyName } = req.body;
 
   try {
+    const count = Number(membersCount) || Number(duration) || 20;
     const newGroup = new ChitGroup({
       groupName,
       totalValue,
-      duration,
-      membersCount,
+      duration: count,
+      membersCount: count,
       paymentType,
       createdBy: adminId,
       companyName: companyName,
@@ -45,6 +66,26 @@ router.post('/create', async (req, res) => {
     res.status(201).json(savedGroup);
   } catch (err) {
     res.status(400).json({ message: "Error creating group", error: err.message });
+  }
+});
+
+// PATCH: Update group
+router.patch('/:groupId', async (req, res) => {
+  try {
+    const { groupName, totalValue, duration, membersCount, paymentType, status } = req.body;
+    const update = {};
+    if (groupName != null) update.groupName = groupName;
+    if (totalValue != null) update.totalValue = totalValue;
+    if (duration != null) update.duration = duration;
+    if (membersCount != null) update.membersCount = membersCount;
+    if (paymentType != null) update.paymentType = paymentType;
+    if (status != null) update.status = status;
+
+    const group = await ChitGroup.findByIdAndUpdate(req.params.groupId, update, { new: true });
+    if (!group) return res.status(404).json({ message: "Group not found" });
+    res.json(group);
+  } catch (err) {
+    res.status(400).json({ message: "Update failed", error: err.message });
   }
 });
 
@@ -78,6 +119,8 @@ router.get('/:groupId/members', async (req, res) => {
     res.json({
       group: {
         groupName: group.groupName,
+        totalValue: group.totalValue,
+        duration: group.duration,
         membersCount: group.membersCount,
         paymentType: group.paymentType
       },
